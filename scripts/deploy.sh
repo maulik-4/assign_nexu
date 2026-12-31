@@ -55,7 +55,7 @@ write_env_file() {
   aws ssm get-parameters-by-path \
     --path "/ticket/prod" \
     --with-decryption \
-    --region ap-south-1 \
+    --region ap-southeast-2 \
     --query "Parameters[].[Name,Value]" \
     --output text | while IFS=$'\t' read -r name value; do
       key="${name##*/}"
@@ -113,7 +113,7 @@ source "${APP_DIR}/.env"
 set +a
 
 echo "Logging in to ECR and pulling images..."
-aws ecr get-login-password --region ap-south-1 | \
+aws ecr get-login-password --region ap-southeast-2 | \
   docker login --username AWS --password-stdin "$ECR_REGISTRY"
 docker compose -f "$COMPOSE_FILE" pull
 

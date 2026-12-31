@@ -18,6 +18,6 @@ S3_KEY="backups/ticket_booking_${TIMESTAMP}.dump"
 echo "Backing up ticket_booking to s3://${S3_BUCKET}/${S3_KEY}..."
 docker compose -f "$COMPOSE_FILE" exec -T db \
   pg_dump -U postgres -Fc ticket_booking | \
-  aws s3 cp - "s3://${S3_BUCKET}/${S3_KEY}" --region "${AWS_REGION:-ap-south-1}"
+  aws s3 cp - "s3://${S3_BUCKET}/${S3_KEY}" --region "${AWS_REGION:-ap-southeast-2}"
 
 echo "Backup complete: ${S3_KEY}"

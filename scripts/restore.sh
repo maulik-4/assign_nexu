@@ -33,7 +33,7 @@ docker compose -f "$COMPOSE_FILE" exec -T db \
     psql -U postgres -c "CREATE DATABASE \"${TARGET_DB}\";"
 
 echo "Streaming s3://${S3_BUCKET}/${S3_KEY} into pg_restore..."
-aws s3 cp "s3://${S3_BUCKET}/${S3_KEY}" - --region "${AWS_REGION:-ap-south-1}" | \
+aws s3 cp "s3://${S3_BUCKET}/${S3_KEY}" - --region "${AWS_REGION:-ap-southeast-2}" | \
   docker compose -f "$COMPOSE_FILE" exec -T db \
     pg_restore -U postgres -d "$TARGET_DB" --clean --if-exists --no-owner
 

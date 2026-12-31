@@ -59,7 +59,7 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/ticket_booking_test
           REDIS_URL: redis://localhost:6379
           JWT_SECRET: ci-test-jwt-secret-at-least-32-chars
-          AWS_REGION: ap-south-1
+          AWS_REGION: ap-southeast-2
           S3_BUCKET: ci-test-bucket
 
   deploy:
@@ -75,7 +75,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@REPLACE_WITH_CONFIGURE_AWS_CREDENTIALS_SHA
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ap-south-1
+          aws-region: ap-southeast-2
 
       # TODO: Pin to full commit SHA from the aws-actions/amazon-ecr-login release page
       - id: login-ecr
