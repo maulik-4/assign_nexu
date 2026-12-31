@@ -3,7 +3,7 @@ x-logging: &default-logging
   options:
     awslogs-region: ap-southeast-2
     awslogs-group: /ticket/prod
-    awslogs-tag: "{{.Name}}"
+    tag: "{{.Name}}"
 
 services:
   db:
