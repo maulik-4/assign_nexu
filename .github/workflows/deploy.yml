@@ -1,0 +1,144 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ticket_booking_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ticket_booking_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    steps:
+      # TODO: Pin to full commit SHA from the actions/checkout release page
+      - uses: actions/checkout@REPLACE_WITH_ACTIONS_CHECKOUT_SHA
+
+      # TODO: Pin to full commit SHA from the actions/setup-node release page
+      - uses: actions/setup-node@REPLACE_WITH_SETUP_NODE_SHA
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/ticket_booking_test
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: ci-test-jwt-secret-at-least-32-chars
+          AWS_REGION: ap-south-1
+          S3_BUCKET: ci-test-bucket
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      # TODO: Pin to full commit SHA from the actions/checkout release page
+      - uses: actions/checkout@REPLACE_WITH_ACTIONS_CHECKOUT_SHA
+
+      # TODO: Pin to full commit SHA from the aws-actions/configure-aws-credentials release page
+      - uses: aws-actions/configure-aws-credentials@REPLACE_WITH_CONFIGURE_AWS_CREDENTIALS_SHA
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+
+      # TODO: Pin to full commit SHA from the aws-actions/amazon-ecr-login release page
+      - id: login-ecr
+        uses: aws-actions/amazon-ecr-login@REPLACE_WITH_ECR_LOGIN_SHA
+
+      - name: Build Docker image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          docker build -t "${ECR_REGISTRY}/ticket-booking-api:${{ github.sha }}" .
+
+      - name: Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: "${{ steps.login-ecr.outputs.registry }}/ticket-booking-api:${{ github.sha }}"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+
+      - name: Push image to ECR
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          docker push "${ECR_REGISTRY}/ticket-booking-api:${{ github.sha }}"
+
+      - name: Deploy via AWS SSM
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --document-name "AWS-RunShellScript" \
+            --instance-ids "${{ vars.INSTANCE_ID }}" \
+            --parameters "commands=[\"set -euo pipefail\",\"cd /opt/app\",\"git fetch --all --prune\",\"git checkout ${{ github.sha }}\",\"/opt/app/scripts/deploy.sh ${{ github.sha }}\"]" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM CommandId: ${CMD_ID}"
+
+          while true; do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$CMD_ID" \
+              --instance-id "${{ vars.INSTANCE_ID }}" \
+              --query "Status" \
+              --output text)
+
+            if [[ "$STATUS" == "Success" || "$STATUS" == "Failed" || "$STATUS" == "Cancelled" || "$STATUS" == "TimedOut" ]]; then
+              break
+            fi
+            sleep 5
+          done
+
+          aws ssm get-command-invocation \
+            --command-id "$CMD_ID" \
+            --instance-id "${{ vars.INSTANCE_ID }}" \
+            --query "StandardOutputContent" \
+            --output text
+
+          aws ssm get-command-invocation \
+            --command-id "$CMD_ID" \
+            --instance-id "${{ vars.INSTANCE_ID }}" \
+            --query "StandardErrorContent" \
+            --output text >&2
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "Deploy failed with SSM status: ${STATUS}"
+            exit 1
+          fi
